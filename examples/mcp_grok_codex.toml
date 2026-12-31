@@ -1,0 +1,40 @@
+# Kelson MCP 2026 TOML configuration snippets for OpenAI Codex & Grok Build TUI.
+# Copy the single [mcp_servers.kelson] block matching your client and transport.
+#
+# Prefer automatic setup? Run:
+#   kelson mcp install codex
+#   kelson mcp install grok-build
+# Or native one-liners:
+#   codex mcp add kelson --url http://127.0.0.1:8080/mcp --bearer-token-env-var KELSON_API_KEY
+#   grok mcp add --transport http kelson http://127.0.0.1:8080/mcp --header "Authorization: Bearer ${KELSON_API_KEY}"
+#
+# Note: tool_timeout_sec = 600 matches Kelson's MAX_EXEC_TIMEOUT_MS (600s) so
+# long-running builds/tests in compute_exec are not truncated by a 60s default.
+
+# --- 1. OpenAI Codex (~/.codex/config.toml or <project>/.codex/config.toml) ---
+# Streamable HTTP (active default in this example file):
+[mcp_servers.kelson]
+url = "http://127.0.0.1:8080/mcp"
+bearer_token_env_var = "KELSON_API_KEY"
+tool_timeout_sec = 600
+
+# OpenAI Codex — stdio alternative:
+# [mcp_servers.kelson]
+# command = "kelson"
+# args = ["mcp", "stdio"]
+# env = { KELSON_COMPUTE_BACKEND = "local" }
+# tool_timeout_sec = 600
+
+# --- 2. Grok Build TUI (~/.grok/config.toml or <project>/.grok/config.toml) ---
+# Streamable HTTP (note: Grok Build TUI uses `headers` with `${VAR}` expansion):
+# [mcp_servers.kelson]
+# url = "http://127.0.0.1:8080/mcp"
+# headers = { Authorization = "Bearer ${KELSON_API_KEY}" }
+# tool_timeout_sec = 600
+
+# Grok Build TUI — stdio alternative:
+# [mcp_servers.kelson]
+# command = "kelson"
+# args = ["mcp", "stdio"]
+# env = { KELSON_COMPUTE_BACKEND = "local" }
+# tool_timeout_sec = 600

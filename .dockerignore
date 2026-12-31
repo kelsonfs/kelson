@@ -1,0 +1,17 @@
+.git
+.github
+target
+benchmarks
+deploy
+docs
+examples
+packages
+packaging
+scripts
+sdks
+*.md
+!skills/kelson/SKILL.md
+.kelson*
+**/*.log
+**/node_modules
+**/__pycache__

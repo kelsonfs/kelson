@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a Security Vulnerability
+    url: https://github.com/kelsonfs/kelson/security/advisories/new
+    about: Please report security issues privately through GitHub Security Advisories (do not open a public issue).
+  - name: Commercial & Enterprise Licensing
+    url: https://kelsonfs.dev/enterprise
+    about: Questions about Team BYOC, Enterprise VPC, Air-Gap deployments, or commercial licensing (hello@kelsonfs.dev).

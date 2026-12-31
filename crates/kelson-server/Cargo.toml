@@ -1,0 +1,65 @@
+[package]
+name = "kelson-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+homepage.workspace = true
+repository.workspace = true
+description = "Kelson HTTP/SSE, WebSocket PTY, MCP server, and CLI for durable agent workspaces"
+
+[lib]
+name = "kelson_server"
+path = "src/lib.rs"
+
+[[bin]]
+name = "kelson"
+path = "src/main.rs"
+
+[[bin]]
+name = "kelson-kvm-bench"
+path = "src/bin/kelson-kvm-bench.rs"
+
+[[bin]]
+name = "kelson-bench"
+path = "src/bin/kelson-bench.rs"
+
+[dependencies]
+anyhow.workspace = true
+kelson-api-types.workspace = true
+kelson-block.workspace = true
+kelson-compute.workspace = true
+kelson-core.workspace = true
+kelson-fs.workspace = true
+kelson-guest-agent = { version = "0.1.0", path = "../kelson-guest-agent" }
+kelson-tx.workspace = true
+aws-lc-rs.workspace = true
+axum.workspace = true
+base64.workspace = true
+chrono.workspace = true
+clap.workspace = true
+dirs.workspace = true
+flate2.workspace = true
+futures-util.workspace = true
+postgres.workspace = true
+reqwest.workspace = true
+rmcp.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tar.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
+tokio-tungstenite.workspace = true
+tokio-util.workspace = true
+toml_edit.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+utoipa.workspace = true
+uuid.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[dev-dependencies]
+postgres.workspace = true

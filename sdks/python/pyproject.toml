@@ -1,0 +1,50 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "kelson-sdk"
+version = "0.1.0"
+description = "Zero-dependency Python SDK (sync + async) and framework adapters for Kelson"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT OR Apache-2.0"
+license-files = ["LICENSE-MIT", "LICENSE-APACHE"]
+authors = [{ name = "Kelson Contributors", email = "hello@kelsonfs.dev" }]
+keywords = ["kelson", "sandbox", "ai-agents", "workspace", "versioned-filesystem"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+    "Typing :: Typed",
+]
+dependencies = []
+
+[project.optional-dependencies]
+async = ["httpx>=0.27"]
+deepagents = ["deepagents>=0.1"]
+openai-agents = ["openai-agents>=0.2"]
+pydantic-ai = ["pydantic-ai>=1.0"]
+adk = ["google-adk>=1.0"]
+mini-swe-agent = ["mini-swe-agent>=2.0"]
+
+[project.urls]
+Homepage = "https://kelsonfs.dev"
+Documentation = "https://github.com/kelsonfs/kelson/tree/main/sdks/python"
+Repository = "https://github.com/kelsonfs/kelson"
+Issues = "https://github.com/kelsonfs/kelson/issues"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["kelson*"]
+
+[tool.setuptools.package-data]
+kelson = ["py.typed"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]

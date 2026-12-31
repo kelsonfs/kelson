@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "kelson": {
+      "type": "stdio",
+      "command": "kelson",
+      "args": ["mcp", "stdio"],
+      "env": {
+        "KELSON_COMPUTE_BACKEND": "local"
+      }
+    }
+  }
+}

@@ -1,0 +1,58 @@
+name: Bug Report
+description: Report a reproducible bug in Kelson CLI, server, SDKs, or packaging.
+title: "[bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! For security vulnerabilities, please do **not** open a public issue — use [GitHub Security Advisories](https://github.com/kelsonfs/kelson/security/advisories/new) instead.
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Clear description of the bug and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Minimal commands, flags, or code snippet to reproduce the issue.
+      placeholder: |
+        1. kelson run -- ...
+        2. Observed error: ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Kelson version
+      description: Output of `kelson --version` (or SDK package version).
+      placeholder: kelson 0.1.0
+    validations:
+      required: true
+  - type: dropdown
+    id: backend
+    attributes:
+      label: Compute backend
+      options:
+        - local
+        - docker
+        - firecracker-ublk
+        - kelson-bench
+        - SDK / Harbor / Packaging
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: OS, architecture, kernel version (if Linux/KVM), Docker/Firecracker version.
+      placeholder: Ubuntu 24.04 x86_64, kernel 6.8+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs or output
+      description: Please redact any API keys, tokens, or private paths.
+      render: shell

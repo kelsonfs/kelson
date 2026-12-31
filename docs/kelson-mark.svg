@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
+  <style>
+    .fold { fill: #1348DC; }
+    .hull { fill: #141B29; }
+    .waterline { fill: #141B29; opacity: 0.85; }
+    @media (prefers-color-scheme: dark) {
+      .fold { fill: #4E8BFF; }
+      .hull { fill: #F1F5F9; }
+      .waterline { fill: #F1F5F9; opacity: 0.72; }
+    }
+  </style>
+  <path class="fold" d="M4.1 11.15L11.05 12.25L9.95 13.95Z"/>
+  <path class="fold" d="M27.9 11.15L20.95 12.25L22.05 13.95Z"/>
+  <path class="hull" d="M15.35 6.4L10.75 14.35L15.35 16.55Z"/>
+  <path class="hull" d="M16.65 6.4L21.25 14.35L16.65 16.55Z"/>
+  <path class="hull" d="M2 11.2L15.28 17.56L8.05 22.48Z"/>
+  <path class="hull" d="M30 11.2L16.72 17.56L23.95 22.48Z"/>
+  <path class="hull" d="M16 18.15L22.9 22.85H9.1Z"/>
+  <path class="waterline" d="M5.6 25.4Q16 24.72 26.4 25.4Q16 26.08 5.6 25.4Z"/>
+</svg>

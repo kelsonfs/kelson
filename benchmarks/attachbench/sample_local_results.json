@@ -1,0 +1,302 @@
+{
+  "host": {
+    "platform": "Linux-6.18.65-x86_64-with-glibc2.39",
+    "kernel": "6.18.65",
+    "cpu": "INTEL(R) XEON(R) PLATINUM 8581C CPU @ 2.10GHz",
+    "vcpus": 4,
+    "kvm_available": false,
+    "docker_version": "Docker version 29.10.0, build fdd4b8e",
+    "git_sha": "v0.1.0",
+    "timestamp_utc": "2026-12-26T21:48:30.518791+00:00",
+    "attachbench_version": "0.1.0"
+  },
+  "config": {
+    "drivers": "kelson-local,kelson-docker,docker-baseline",
+    "kelson_bin": "target/release/kelson",
+    "kelson_url": null,
+    "docker_image": "alpine:3.21",
+    "iterations": 10,
+    "forks": 50,
+    "json": "benchmarks/attachbench/sample_local_results.json"
+  },
+  "results": [
+    {
+      "driver": "kelson-local",
+      "status": "ok",
+      "health": {
+        "compute_backend": "local",
+        "head_store": "object_store",
+        "kvm_available": false,
+        "object_store": "local_fs",
+        "status": "ok",
+        "warm_lease_ms": 10000
+      },
+      "w1_offline_state": {
+        "zero_vm_offline_ops": true,
+        "read": {
+          "p50_ms": 1.444,
+          "p99_ms": 2.291,
+          "min_ms": 1.099,
+          "max_ms": 2.291,
+          "mean_ms": 1.472
+        },
+        "write": {
+          "p50_ms": 55.949,
+          "p99_ms": 86.568,
+          "min_ms": 48.754,
+          "max_ms": 86.568,
+          "mean_ms": 56.801
+        },
+        "grep": {
+          "p50_ms": 2.905,
+          "p99_ms": 3.746,
+          "min_ms": 2.498,
+          "max_ms": 3.746,
+          "mean_ms": 2.937
+        },
+        "rg_exact_case_sensitive": true
+      },
+      "w2_fork_fanout": {
+        "forks": 50,
+        "o1_cow_fork": true,
+        "total_ms": 654.668,
+        "ms_per_fork": 13.0934
+      },
+      "w3_compute": {
+        "iterations": 10,
+        "seeded_files": 51,
+        "cold_attach": {
+          "p50_ms": 2.959,
+          "p99_ms": 4.715,
+          "min_ms": 2.787,
+          "max_ms": 4.715,
+          "mean_ms": 3.164
+        },
+        "cold_exec_e2e": {
+          "p50_ms": 9.301,
+          "p99_ms": 11.706,
+          "min_ms": 8.82,
+          "max_ms": 11.706,
+          "mean_ms": 9.541
+        },
+        "warm_attach": {
+          "p50_ms": 0.0,
+          "p99_ms": 0.0,
+          "min_ms": 0.0,
+          "max_ms": 0.0,
+          "mean_ms": 0.0
+        },
+        "warm_exec_e2e": {
+          "p50_ms": 5.99,
+          "p99_ms": 6.607,
+          "min_ms": 5.632,
+          "max_ms": 6.607,
+          "mean_ms": 6.028
+        },
+        "handoff_h1": {
+          "p50_ms": 0.472,
+          "p99_ms": 0.601,
+          "min_ms": 0.436,
+          "max_ms": 0.601,
+          "mean_ms": 0.483
+        },
+        "handoff_h2": {
+          "p50_ms": 40.222,
+          "p99_ms": 48.158,
+          "min_ms": 38.44,
+          "max_ms": 48.158,
+          "mean_ms": 41.035
+        },
+        "bash_rollback_native": true
+      },
+      "w4_cost_model_10min_turn": {
+        "is_model": true,
+        "model_note": "Modeled as sum(attach + exec) + 3 * warm_lease_ms idle tail for 3 spaced shell calls across a 600 s window.",
+        "turn_wall_seconds": 600.0,
+        "zero_vm_ops": 25,
+        "compute_exec_calls": 3,
+        "read_without_vm_ratio": 0.8929,
+        "warm_lease_tail_seconds": 30.0,
+        "compute_active_seconds": 30.01,
+        "savings_vs_always_on_pct": 95.0
+      }
+    },
+    {
+      "driver": "kelson-docker",
+      "status": "ok",
+      "health": {
+        "compute_backend": "docker",
+        "head_store": "object_store",
+        "kvm_available": false,
+        "object_store": "local_fs",
+        "status": "ok",
+        "warm_lease_ms": 10000
+      },
+      "w1_offline_state": {
+        "zero_vm_offline_ops": true,
+        "read": {
+          "p50_ms": 1.703,
+          "p99_ms": 2.543,
+          "min_ms": 1.1,
+          "max_ms": 2.543,
+          "mean_ms": 1.702
+        },
+        "write": {
+          "p50_ms": 55.03,
+          "p99_ms": 81.662,
+          "min_ms": 49.002,
+          "max_ms": 81.662,
+          "mean_ms": 56.882
+        },
+        "grep": {
+          "p50_ms": 3.062,
+          "p99_ms": 4.322,
+          "min_ms": 2.708,
+          "max_ms": 4.322,
+          "mean_ms": 3.128
+        },
+        "rg_exact_case_sensitive": true
+      },
+      "w2_fork_fanout": {
+        "forks": 50,
+        "o1_cow_fork": true,
+        "total_ms": 615.903,
+        "ms_per_fork": 12.3181
+      },
+      "w3_compute": {
+        "iterations": 10,
+        "seeded_files": 51,
+        "cold_attach": {
+          "p50_ms": 413.176,
+          "p99_ms": 433.21,
+          "min_ms": 380.525,
+          "max_ms": 433.21,
+          "mean_ms": 410.637
+        },
+        "cold_exec_e2e": {
+          "p50_ms": 833.799,
+          "p99_ms": 925.726,
+          "min_ms": 806.45,
+          "max_ms": 925.726,
+          "mean_ms": 846.862
+        },
+        "warm_attach": {
+          "p50_ms": 0.0,
+          "p99_ms": 0.0,
+          "min_ms": 0.0,
+          "max_ms": 0.0,
+          "mean_ms": 0.0
+        },
+        "warm_exec_e2e": {
+          "p50_ms": 200.502,
+          "p99_ms": 217.694,
+          "min_ms": 193.716,
+          "max_ms": 217.694,
+          "mean_ms": 202.199
+        },
+        "handoff_h1": {
+          "p50_ms": 0.471,
+          "p99_ms": 0.829,
+          "min_ms": 0.455,
+          "max_ms": 0.829,
+          "mean_ms": 0.536
+        },
+        "handoff_h2": {
+          "p50_ms": 41.082,
+          "p99_ms": 45.403,
+          "min_ms": 37.768,
+          "max_ms": 45.403,
+          "mean_ms": 41.96
+        },
+        "bash_rollback_native": true
+      },
+      "w4_cost_model_10min_turn": {
+        "is_model": true,
+        "model_note": "Modeled as sum(attach + exec) + 3 * warm_lease_ms idle tail for 3 spaced shell calls across a 600 s window.",
+        "turn_wall_seconds": 600.0,
+        "zero_vm_ops": 25,
+        "compute_exec_calls": 3,
+        "read_without_vm_ratio": 0.8929,
+        "warm_lease_tail_seconds": 30.0,
+        "compute_active_seconds": 30.944,
+        "savings_vs_always_on_pct": 94.84
+      }
+    },
+    {
+      "driver": "docker-baseline",
+      "status": "ok",
+      "image": "alpine:3.21",
+      "w1_offline_state": {
+        "zero_vm_offline_ops": false,
+        "read": {
+          "p50_ms": 95.884,
+          "p99_ms": 114.786,
+          "min_ms": 90.678,
+          "max_ms": 114.786,
+          "mean_ms": 96.691
+        },
+        "write": {
+          "p50_ms": 98.485,
+          "p99_ms": 117.261,
+          "min_ms": 91.679,
+          "max_ms": 117.261,
+          "mean_ms": 98.983
+        },
+        "grep": {
+          "p50_ms": 96.157,
+          "p99_ms": 116.56,
+          "min_ms": 90.382,
+          "max_ms": 116.56,
+          "mean_ms": 97.62
+        },
+        "rg_exact_case_sensitive": true
+      },
+      "w2_fork_fanout": {
+        "forks": 50,
+        "o1_cow_fork": false,
+        "method": "cp -a (50-file workspace directory)",
+        "total_ms": 62.224,
+        "ms_per_fork": 1.2445
+      },
+      "w3_compute": {
+        "iterations": 10,
+        "seeded_files": 50,
+        "cold_attach": null,
+        "cold_exec_e2e": {
+          "p50_ms": 576.719,
+          "p99_ms": 697.399,
+          "min_ms": 521.609,
+          "max_ms": 697.399,
+          "mean_ms": 579.029
+        },
+        "warm_attach": {
+          "p50_ms": 0.0,
+          "p99_ms": 0.0,
+          "min_ms": 0.0,
+          "max_ms": 0.0,
+          "mean_ms": 0.0
+        },
+        "warm_exec_e2e": {
+          "p50_ms": 98.703,
+          "p99_ms": 112.75,
+          "min_ms": 92.181,
+          "max_ms": 112.75,
+          "mean_ms": 100.915
+        },
+        "handoff_h1": null,
+        "handoff_h2": null,
+        "bash_rollback_native": false
+      },
+      "w4_cost_model_10min_turn": {
+        "is_model": true,
+        "model_note": "Persistent container remains active for the full 600 s window.",
+        "turn_wall_seconds": 600.0,
+        "zero_vm_ops": 0,
+        "compute_exec_calls": 28,
+        "read_without_vm_ratio": 0.0,
+        "compute_active_seconds": 600.0,
+        "savings_vs_always_on_pct": 0.0
+      }
+    }
+  ]
+}

@@ -1,0 +1,151 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  check-and-test:
+    runs-on: ubuntu-24.04
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - name: Free runner disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && df -h /
+      - uses: actions/checkout@v7
+      - name: Install native Linux build dependencies
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang cmake libclang-dev pkg-config e2fsprogs
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: packages/pi-durable-env/package-lock.json
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.27"
+          cache: false
+      - uses: Swatinem/rust-cache@v2
+      - name: License audit (no GPL/AGPL/SSPL/BUSL)
+        run: python3 scripts/audit_licenses.py --self-test && python3 scripts/audit_licenses.py
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Test Rust workspace
+        run: cargo test --workspace
+      - name: Build kelson binary
+        run: cargo build -p kelson-server --bin kelson
+      - name: Check OpenAPI spec drift
+        run: diff -u docs/openapi.json <(target/debug/kelson openapi)
+      - name: Check shell and npm launcher syntax
+        run: |
+          sh -n scripts/install.sh
+          bash -n scripts/verify_live.sh scripts/verify_kvm_gcp.sh scripts/bench_gcp_kvm.sh
+          node --check packaging/npm/kelson-cli/bin/kelson.js
+      - name: Python SDK E2E tests
+        run: PYTHONPATH=sdks/python python3 -m unittest discover -s sdks/python/tests -v
+      - name: Harbor SDK tests (kelson-harbor)
+        run: |
+          python3 -m venv "${RUNNER_TEMP}/harbor-venv"
+          "${RUNNER_TEMP}/harbor-venv/bin/pip" install -q "./sdks/harbor[dev]"
+          "${RUNNER_TEMP}/harbor-venv/bin/pytest" -q sdks/harbor/tests
+      - name: Go SDK vet and E2E tests
+        working-directory: sdks/go
+        env:
+          KELSON_BIN: ${{ github.workspace }}/target/debug/kelson
+        run: go vet ./... && go test -v -race ./...
+      - name: AttachBench smoke (kelson-local)
+        run: python3 benchmarks/attachbench/attachbench.py --kelson-bin target/debug/kelson --drivers kelson-local --iterations 3 --forks 10
+      - name: Pi Durable ExecutionEnv conformance (LocalFS)
+        working-directory: packages/pi-durable-env
+        run: |
+          npm ci
+          npm run typecheck
+          npm run build
+          npm test
+      - name: TypeScript @kelsonfs/sdk build and E2E tests
+        run: |
+          ./packages/pi-durable-env/node_modules/.bin/tsc -p sdks/typescript/tsconfig.json
+          node --test sdks/typescript/test/sdk.test.mjs sdks/typescript/test/unit_r2.test.mjs sdks/typescript/test/unit_w2.test.mjs sdks/typescript/test/redirect.test.mjs
+      - name: Smoke consistency & interactive demo
+        run: |
+          target/debug/kelson demo-consistency
+          target/debug/kelson demo --json > /dev/null
+
+  packaging-check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check OSS boundary
+        run: python3 scripts/check_oss_boundary.py
+      - name: Validate examples, SKILL.md (agentskills.io), and Compose config
+        run: |
+          python3 -c 'import json; d = json.load(open("examples/mcp_claude_cursor.json")); args = d["mcpServers"]["kelson"]["args"]; assert not any("~" in a for a in args), f"unexpanded tilde in args: {args}"'
+          python3 -c 'import tomllib; d = tomllib.load(open("examples/mcp_grok_codex.toml", "rb")); srv = d["mcp_servers"]["kelson"]; assert srv.get("url") and srv.get("tool_timeout_sec", 0) >= 600, f"unexpected mcp_grok_codex.toml: {srv}"'
+          python3 -c '
+          from pathlib import Path
+          import re
+          allowed = {"name", "description", "license", "compatibility", "metadata", "allowed-tools"}
+          text = Path("skills/kelson/SKILL.md").read_text(encoding="utf-8")
+          assert text.startswith("---\n"), "SKILL.md missing YAML frontmatter"
+          fm = text.split("---\n", 2)[1]
+          top_keys = set()
+          for line in fm.splitlines():
+              if not line.strip() or line.lstrip().startswith("#"):
+                  continue
+              if not line[0].isspace():
+                  m = re.match(r"^([A-Za-z0-9_-]+)\s*:", line)
+                  assert m, f"invalid top-level YAML line in SKILL.md: {line!r}"
+                  top_keys.add(m.group(1))
+          extra = top_keys - allowed
+          assert not extra, f"SKILL.md frontmatter contains non-agentskills.io top-level keys: {sorted(extra)}"
+          assert {"name", "description"} <= top_keys, f"SKILL.md missing required keys: {top_keys}"
+          assert "name: kelson" in fm.splitlines(), f"SKILL.md missing name: kelson frontmatter: {fm}"
+          '
+          docker compose -f examples/docker_compose_quickstart.yml config -q
+      - uses: docker/setup-buildx-action@v4
+      - name: Build Dockerfile (no push)
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: Dockerfile
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  security-audit:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: taiki-e/install-action@cargo-audit
+      - name: Run cargo-audit vulnerability scan
+        run: cargo audit
+
+  cross-platform-check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      AWS_LC_SYS_PREBUILT_NASM: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Check workspace compilation
+        run: cargo check --workspace --all-targets
+      - name: Test cross-platform core crates
+        run: cargo test -p kelson-core -p kelson-block -p kelson-tx

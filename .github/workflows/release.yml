@@ -1,0 +1,699 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+      - "sdks/go/v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: ${{ !startsWith(github.ref, 'refs/tags/sdks/go/v') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-24.04
+            archive: tar.gz
+            bins: "kelson kelson-ublkd kelson-guest-agent"
+            native: true
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-24.04-arm
+            archive: tar.gz
+            bins: "kelson kelson-ublkd kelson-guest-agent"
+            native: true
+          - target: aarch64-apple-darwin
+            os: macos-15
+            archive: tar.gz
+            bins: "kelson"
+            native: true
+          - target: x86_64-apple-darwin
+            os: macos-15
+            archive: tar.gz
+            bins: "kelson"
+            native: false
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+            archive: zip
+            bins: "kelson.exe"
+            native: true
+
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.target }}
+
+      - name: Install native build dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang cmake libclang-dev pkg-config e2fsprogs
+
+      - name: Build release binaries
+        env:
+          AWS_LC_SYS_PREBUILT_NASM: "1"
+        run: |
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            cargo build --release --locked --target "${{ matrix.target }}" -p kelson-server --bin kelson
+          elif [ "${{ matrix.target }}" = "x86_64-unknown-linux-gnu" ] || [ "${{ matrix.target }}" = "aarch64-unknown-linux-gnu" ]; then
+            cargo build --release --locked --target "${{ matrix.target }}" -p kelson-server --bin kelson -p kelson-ublkd --bin kelson-ublkd -p kelson-guest-agent --bin kelson-guest-agent
+          else
+            cargo build --release --locked --target "${{ matrix.target }}" -p kelson-server --bin kelson
+          fi
+        shell: bash
+
+      - name: Smoke test native binary
+        if: matrix.native
+        shell: bash
+        run: |
+          BIN="target/${{ matrix.target }}/release/kelson"
+          if [ "${{ runner.os }}" = "Windows" ]; then BIN="${BIN}.exe"; fi
+          "$BIN" --version
+          "$BIN" openapi > /dev/null
+
+      - name: Package release archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          VER="${GITHUB_REF_NAME:-dev}"
+          if [[ "$VER" == v* ]]; then VER="${VER#v}"; fi
+          OUT_NAME="kelson-${VER}-${{ matrix.target }}"
+          STAGE="dist/${OUT_NAME}"
+          mkdir -p "$STAGE"
+          for b in ${{ matrix.bins }}; do
+            cp "target/${{ matrix.target }}/release/${b}" "${STAGE}/"
+          done
+          cp LICENSE-MIT LICENSE-APACHE README.md "${STAGE}/" 2>/dev/null || true
+          if [ "${{ matrix.archive }}" = "zip" ]; then
+            (cd dist && 7z a -tzip "${OUT_NAME}.zip" "${OUT_NAME}" > /dev/null)
+            rm -rf "$STAGE"
+          else
+            tar -C dist -czf "dist/${OUT_NAME}.tar.gz" "${OUT_NAME}"
+            rm -rf "$STAGE"
+          fi
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: kelson-${{ matrix.target }}
+          path: dist/*
+
+  docker:
+    if: ${{ !startsWith(github.ref, 'refs/tags/sdks/go/v') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            os: ubuntu-24.04
+            pair: linux-amd64
+          - platform: linux/arm64
+            os: ubuntu-24.04-arm
+            pair: linux-arm64
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Verify release tag matches workspace version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          set -euo pipefail
+          TAG_VER="${GITHUB_REF_NAME#v}"
+          CARGO_VER="$(awk -F'"' '/^version = "/ { print $2; exit }' Cargo.toml)"
+          if [ "$TAG_VER" != "$CARGO_VER" ]; then
+            echo "error: tag version ($TAG_VER) does not match Cargo.toml workspace version ($CARGO_VER)" >&2
+            exit 1
+          fi
+
+      - name: Normalize lowercase GHCR image name
+        id: img
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GitHub Container Registry
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract Docker metadata
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ steps.img.outputs.name }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-') }}
+
+      - name: Build Docker image (no push)
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: Dockerfile
+          platforms: ${{ matrix.platform }}
+          push: false
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=docker-${{ matrix.pair }}
+          cache-to: type=gha,mode=max,scope=docker-${{ matrix.pair }}
+
+      - name: Build and push native Docker image by digest
+        id: build_push
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: Dockerfile
+          platforms: ${{ matrix.platform }}
+          labels: ${{ steps.meta.outputs.labels }}
+          outputs: type=image,name=${{ steps.img.outputs.name }},push-by-digest=true,name-canonical=true,push=true,oci-mediatypes=true
+          cache-from: type=gha,scope=docker-${{ matrix.pair }}
+          cache-to: type=gha,mode=max,scope=docker-${{ matrix.pair }}
+
+      - name: Export image digest
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          set -euo pipefail
+          DIGEST="${{ steps.build_push.outputs.digest }}"
+          if ! [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "error: invalid or missing image digest: '$DIGEST'" >&2
+            exit 1
+          fi
+          mkdir -p /tmp/digests
+          touch "/tmp/digests/${DIGEST#sha256:}"
+
+      - name: Upload image digest artifact
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@v7
+        with:
+          name: digests-${{ matrix.pair }}
+          path: /tmp/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  docker-merge:
+    needs: [docker]
+    runs-on: ubuntu-24.04
+    if: startsWith(github.ref, 'refs/tags/v') && !startsWith(github.ref, 'refs/tags/sdks/go/v')
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Normalize lowercase GHCR image name
+        id: img
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
+      - name: Download per-arch image digests
+        uses: actions/download-artifact@v8
+        with:
+          path: /tmp/digests
+          pattern: digests-*
+          merge-multiple: true
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract Docker metadata
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ steps.img.outputs.name }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-') }}
+
+      - name: Create and push multi-arch manifest list
+        id: merge
+        env:
+          IMAGE: ${{ steps.img.outputs.name }}
+          META_TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          set -euo pipefail
+          TAG_ARGS=()
+          while IFS= read -r tag; do
+            [ -n "$tag" ] && TAG_ARGS+=("-t" "$tag")
+          done <<< "$META_TAGS"
+          DIGEST_ARGS=()
+          for f in /tmp/digests/*; do
+            DIGEST_ARGS+=("${IMAGE}@sha256:$(basename "$f")")
+          done
+          test "${#TAG_ARGS[@]}" -gt 0
+          test "${#DIGEST_ARGS[@]}" -eq 2
+          docker buildx imagetools create "${TAG_ARGS[@]}" "${DIGEST_ARGS[@]}"
+          INSPECT_OUT="$(docker buildx imagetools inspect "${TAG_ARGS[1]}")"
+          printf '%s\n' "$INSPECT_OUT"
+          MANIFEST_DIGEST="$(printf '%s\n' "$INSPECT_OUT" | awk '/^Digest:/ { print $2; exit }')"
+          if ! [[ "$MANIFEST_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "error: failed to parse manifest list digest: '$MANIFEST_DIGEST'" >&2
+            exit 1
+          fi
+          echo "digest=${MANIFEST_DIGEST}" >> "$GITHUB_OUTPUT"
+
+      - name: Attest GHCR multi-arch image build provenance (SLSA)
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-name: ${{ steps.img.outputs.name }}
+          subject-digest: ${{ steps.merge.outputs.digest }}
+          push-to-registry: true
+
+  release:
+    needs: [build, docker-merge]
+    runs-on: ubuntu-24.04
+    if: startsWith(github.ref, 'refs/tags/v') && !startsWith(github.ref, 'refs/tags/sdks/go/v')
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          pattern: kelson-*
+          merge-multiple: true
+
+      - name: Verify release tag matches workspace version
+        run: |
+          set -euo pipefail
+          TAG_VER="${GITHUB_REF_NAME#v}"
+          CARGO_VER="$(awk -F'"' '/^version = "/ { print $2; exit }' Cargo.toml)"
+          if [ "$TAG_VER" != "$CARGO_VER" ]; then
+            echo "error: tag version ($TAG_VER) does not match Cargo.toml workspace version ($CARGO_VER)" >&2
+            exit 1
+          fi
+
+      - name: Generate SPDX 2.3 SBOM from cargo metadata --locked
+        run: |
+          set -euo pipefail
+          TAG_VER="${GITHUB_REF_NAME#v}"
+          python3 - "$TAG_VER" "dist/kelson-${TAG_VER}.spdx.json" <<'PY'
+          import datetime
+          import json
+          import re
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          tag_ver, out_path = sys.argv[1], Path(sys.argv[2])
+          meta = json.loads(
+              subprocess.check_output(
+                  ["cargo", "metadata", "--locked", "--format-version", "1"],
+                  text=True,
+              )
+          )
+          created = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+          packages = []
+          relationships = []
+          seen_ids = set()
+
+          def spdx_id(name: str, version: str) -> str:
+              safe = re.sub(r"[^A-Za-z0-9.-]", "-", f"{name}-{version}")
+              base = f"SPDXRef-Package-{safe}"
+              cand = base
+              idx = 2
+              while cand in seen_ids:
+                  cand = f"{base}-{idx}"
+                  idx += 1
+              seen_ids.add(cand)
+              return cand
+
+          for pkg in sorted(meta.get("packages", []), key=lambda p: (p["name"], p["version"])):
+              pid = spdx_id(pkg["name"], pkg["version"])
+              lic = re.sub(r"\s*/\s*", " OR ", pkg.get("license") or "NOASSERTION")
+              source = pkg.get("source")
+              download = (
+                  f"https://crates.io/api/v1/crates/{pkg['name']}/{pkg['version']}/download"
+                  if source and "crates.io" in source
+                  else (pkg.get("repository") or "NOASSERTION")
+              )
+              packages.append(
+                  {
+                      "SPDXID": pid,
+                      "name": pkg["name"],
+                      "versionInfo": pkg["version"],
+                      "downloadLocation": download,
+                      "filesAnalyzed": False,
+                      "licenseConcluded": lic,
+                      "licenseDeclared": lic,
+                      "externalRefs": [
+                          {
+                              "referenceCategory": "PACKAGE-MANAGER",
+                              "referenceType": "purl",
+                              "referenceLocator": f"pkg:cargo/{pkg['name']}@{pkg['version']}",
+                          }
+                      ],
+                  }
+              )
+              if pkg["id"] in set(meta.get("workspace_members", [])):
+                  relationships.append(
+                      {
+                          "spdxElementId": "SPDXRef-DOCUMENT",
+                          "relationshipType": "DESCRIBES",
+                          "relatedSpdxElement": pid,
+                      }
+                  )
+
+          doc = {
+              "spdxVersion": "SPDX-2.3",
+              "dataLicense": "CC0-1.0",
+              "SPDXID": "SPDXRef-DOCUMENT",
+              "name": f"kelson-{tag_ver}",
+              "documentNamespace": f"https://github.com/kelsonfs/kelson/releases/tag/v{tag_ver}/kelson-{tag_ver}.spdx.json",
+              "creationInfo": {
+                  "created": created,
+                  "creators": ["Tool: kelson-release-spdx-generator"],
+              },
+              "packages": packages,
+              "relationships": relationships,
+          }
+          out_path.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+          print(f"Generated {out_path} with {len(packages)} packages")
+          PY
+
+      - name: Generate SHA256SUMS.txt
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum kelson-*.tar.gz kelson-*.zip kelson-*.spdx.json > SHA256SUMS.txt
+          test -s SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Attest release archive & SBOM build provenance (SLSA)
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: |
+            dist/kelson-*.tar.gz
+            dist/kelson-*.zip
+            dist/kelson-*.spdx.json
+
+      - name: Compute Homebrew formula SHA256 digests
+        run: |
+          set -euo pipefail
+          TAG_VER="${GITHUB_REF_NAME#v}"
+          sha_for() {
+            local file="kelson-${TAG_VER}-${1}.tar.gz"
+            local digest
+            digest="$(awk -v f="$file" '$2 == f { print $1; exit }' dist/SHA256SUMS.txt)"
+            if ! [[ "$digest" =~ ^[0-9a-fA-F]{64}$ ]]; then
+              echo "error: missing or invalid SHA-256 for $file" >&2
+              exit 1
+            fi
+            printf '%s' "$digest"
+          }
+          DARWIN_ARM64_SHA="$(sha_for aarch64-apple-darwin)"
+          DARWIN_X64_SHA="$(sha_for x86_64-apple-darwin)"
+          LINUX_ARM64_SHA="$(sha_for aarch64-unknown-linux-gnu)"
+          LINUX_X64_SHA="$(sha_for x86_64-unknown-linux-gnu)"
+
+          sed \
+            -e "s/version \".*\"/version \"${TAG_VER}\"/" \
+            -e "s/REPLACE_WITH_DARWIN_ARM64_SHA256/${DARWIN_ARM64_SHA}/" \
+            -e "s/REPLACE_WITH_DARWIN_X64_SHA256/${DARWIN_X64_SHA}/" \
+            -e "s/REPLACE_WITH_LINUX_ARM64_SHA256/${LINUX_ARM64_SHA}/" \
+            -e "s/REPLACE_WITH_LINUX_X64_SHA256/${LINUX_X64_SHA}/" \
+            packaging/homebrew/kelson.rb > dist/kelson.rb
+
+          if grep -q 'REPLACE_WITH' dist/kelson.rb; then
+            echo "error: unsubstituted placeholder remaining in dist/kelson.rb" >&2
+            exit 1
+          fi
+          SHA_TOTAL="$(grep -cE '^[[:space:]]*sha256 ' dist/kelson.rb)"
+          SHA_VALID="$(grep -cE '^[[:space:]]*sha256 "[0-9a-fA-F]{64}"$' dist/kelson.rb)"
+          if [[ "$SHA_TOTAL" -ne 4 || "$SHA_VALID" -ne 4 ]]; then
+            echo "error: expected 4 valid 64-hex sha256 lines in dist/kelson.rb (total=${SHA_TOTAL}, valid=${SHA_VALID})" >&2
+            exit 1
+          fi
+
+          echo "Rendered dist/kelson.rb for v${TAG_VER}:"
+          echo "  darwin-arm64: ${DARWIN_ARM64_SHA}"
+          echo "  darwin-x64:   ${DARWIN_X64_SHA}"
+          echo "  linux-arm64:  ${LINUX_ARM64_SHA}"
+          echo "  linux-x64:    ${LINUX_X64_SHA}"
+
+      - uses: softprops/action-gh-release@v3
+        with:
+          files: |
+            dist/kelson-*.tar.gz
+            dist/kelson-*.zip
+            dist/kelson-*.spdx.json
+            dist/SHA256SUMS.txt
+            dist/kelson.rb
+          generate_release_notes: true
+
+  publish-pypi:
+    needs: [release]
+    runs-on: ubuntu-24.04
+    if: startsWith(github.ref, 'refs/tags/v') && !startsWith(github.ref, 'refs/tags/sdks/go/v')
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Verify kelson-sdk and kelson-harbor versions match release tag
+        run: |
+          set -euo pipefail
+          TAG_VER="${GITHUB_REF_NAME#v}"
+          PY_VER="$(awk -F'"' '/^version = "/ { print $2; exit }' sdks/python/pyproject.toml)"
+          if [ "$TAG_VER" != "$PY_VER" ]; then
+            echo "error: tag ($TAG_VER) != sdks/python/pyproject.toml ($PY_VER)" >&2
+            exit 1
+          fi
+          PY_INIT_VER="$(awk -F'"' '/^__version__ = "/ { print $2; exit }' sdks/python/kelson/__init__.py)"
+          if [ "$TAG_VER" != "$PY_INIT_VER" ]; then
+            echo "error: tag ($TAG_VER) != sdks/python/kelson/__init__.py ($PY_INIT_VER)" >&2
+            exit 1
+          fi
+          HARBOR_VER="$(awk -F'"' '/^version = "/ { print $2; exit }' sdks/harbor/pyproject.toml)"
+          if [ "$TAG_VER" != "$HARBOR_VER" ]; then
+            echo "error: tag ($TAG_VER) != sdks/harbor/pyproject.toml ($HARBOR_VER)" >&2
+            exit 1
+          fi
+          HARBOR_INIT_VER="$(awk -F'"' '/^__version__ = "/ { print $2; exit }' sdks/harbor/kelson_harbor/__init__.py)"
+          if [ "$TAG_VER" != "$HARBOR_INIT_VER" ]; then
+            echo "error: tag ($TAG_VER) != sdks/harbor/kelson_harbor/__init__.py ($HARBOR_INIT_VER)" >&2
+            exit 1
+          fi
+
+      - name: Install build tooling
+        run: python -m pip install --upgrade build twine
+
+      - name: Build and check kelson-sdk distributions
+        working-directory: sdks/python
+        run: |
+          python -m build
+          twine check dist/*
+
+      - name: Build and check kelson-harbor distributions
+        working-directory: sdks/harbor
+        run: |
+          python -m build
+          twine check dist/*
+
+      - name: Publish kelson-sdk to PyPI (OIDC Trusted Publishing or PYPI_API_TOKEN)
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: sdks/python/dist
+          skip-existing: true
+          password: ${{ secrets.PYPI_API_TOKEN }}
+
+      - name: Publish kelson-harbor to PyPI (OIDC Trusted Publishing or PYPI_API_TOKEN)
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: sdks/harbor/dist
+          skip-existing: true
+          password: ${{ secrets.PYPI_API_TOKEN }}
+
+  publish-npm:
+    needs: [release]
+    runs-on: ubuntu-24.04
+    if: startsWith(github.ref, 'refs/tags/v') && !startsWith(github.ref, 'refs/tags/sdks/go/v')
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+      - name: Verify npm package versions match release tag
+        run: |
+          set -euo pipefail
+          TAG_VER="${GITHUB_REF_NAME#v}"
+          for pkg in sdks/typescript/package.json packaging/npm/kelson-cli/package.json packages/pi-durable-env/package.json; do
+            VER="$(node -p "require('./${pkg}').version")"
+            if [ "$TAG_VER" != "$VER" ]; then
+              echo "error: tag ($TAG_VER) != ${pkg} ($VER)" >&2
+              exit 1
+            fi
+          done
+
+      - name: Build TypeScript packages
+        run: |
+          set -euo pipefail
+          (cd sdks/typescript && npm ci && npm run typecheck && npm run build)
+          (cd packages/pi-durable-env && npm ci && npm run typecheck && npm run build)
+
+      - name: Publish npm packages (OIDC Trusted Publishing or NPM_TOKEN)
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -euo pipefail
+          NPMRC="$(mktemp "${RUNNER_TEMP}/npmrc.XXXXXX")"
+          trap 'rm -f "$NPMRC"' EXIT
+          printf 'registry=https://registry.npmjs.org/\n' > "$NPMRC"
+          export NPM_CONFIG_USERCONFIG="$NPMRC"
+          if [ -n "${NPM_TOKEN:-}" ]; then
+            echo "NPM_TOKEN secret is set; publishing with token authentication."
+            printf '//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}\n' >> "$NPMRC"
+            export NODE_AUTH_TOKEN="$NPM_TOKEN"
+          else
+            echo "NPM_TOKEN secret is unset; publishing via npm OIDC Trusted Publishing."
+            unset NODE_AUTH_TOKEN
+          fi
+          (cd sdks/typescript && npm publish --access public --provenance)
+          (cd packaging/npm/kelson-cli && npm publish --access public --provenance)
+          (cd packages/pi-durable-env && npm publish --access public --provenance)
+
+  publish-crates:
+    needs: [release]
+    runs-on: ubuntu-24.04
+    if: startsWith(github.ref, 'refs/tags/v') && !startsWith(github.ref, 'refs/tags/sdks/go/v')
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install native build dependencies (Linux)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang cmake libclang-dev pkg-config
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-crates
+
+      - name: Detect crates.io auth mode
+        id: crates_mode
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: |
+          if [ -n "${CARGO_REGISTRY_TOKEN:-}" ]; then
+            echo "has_token=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_token=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Authenticate with crates.io via OIDC Trusted Publishing
+        id: crates_auth
+        if: steps.crates_mode.outputs.has_token != 'true'
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+
+      - name: Publish kelson-api-types and kelson-client to crates.io (OIDC Trusted Publishing or CARGO_REGISTRY_TOKEN)
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN || steps.crates_auth.outputs.token }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CARGO_REGISTRY_TOKEN:-}" ]; then
+            echo "error: neither CARGO_REGISTRY_TOKEN secret nor crates.io OIDC Trusted Publishing token is available" >&2
+            exit 1
+          fi
+          cargo publish -p kelson-api-types
+          published=0
+          for attempt in $(seq 1 12); do
+            echo "Publishing kelson-client (attempt ${attempt}/12)..."
+            if cargo publish -p kelson-client; then
+              published=1
+              break
+            fi
+            if [ "$attempt" -lt 12 ]; then
+              echo "Waiting 15s for crates.io index propagation before retry..."
+              sleep 15
+            fi
+          done
+          if [ "$published" -ne 1 ]; then
+            echo "error: failed to publish kelson-client after 12 attempts" >&2
+            exit 1
+          fi
+
+  go-sdk-release:
+    runs-on: ubuntu-24.04
+    if: startsWith(github.ref, 'refs/tags/sdks/go/v')
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install native build dependencies (Linux)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang cmake libclang-dev pkg-config e2fsprogs
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-go-sdk
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.27"
+          cache: false
+
+      - name: Build kelson binary for Go SDK E2E tests
+        run: |
+          cargo build -p kelson-server --bin kelson
+          echo "KELSON_BIN=${GITHUB_WORKSPACE}/target/debug/kelson" >> "$GITHUB_ENV"
+
+      - name: Vet and test Go SDK submodule
+        working-directory: sdks/go
+        run: go vet ./... && go test -v ./...
+
+      - name: Compute Go SDK release title
+        id: go_meta
+        shell: bash
+        run: |
+          echo "title=Go SDK ${GITHUB_REF_NAME#sdks/go/}" >> "$GITHUB_OUTPUT"
+
+      - name: Publish Go submodule tag notes
+        uses: softprops/action-gh-release@v3
+        with:
+          name: ${{ steps.go_meta.outputs.title }}
+          generate_release_notes: true
+          make_latest: "false"

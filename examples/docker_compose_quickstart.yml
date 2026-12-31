@@ -1,0 +1,100 @@
+# Full local self-hosting stack: Kelson server + S3 (RustFS, Apache-2.0) + PostgreSQL 17.
+# WARNING: Throwaway localhost credentials only. Override KELSON_API_KEY, Postgres, and S3
+# secrets before any non-local deployment.
+#
+# Usage:
+#   docker compose -f examples/docker_compose_quickstart.yml up --build
+services:
+  rustfs:
+    image: rustfs/rustfs:latest
+    command: ["/data"]
+    ports:
+      - "127.0.0.1:19000:9000"
+    environment:
+      RUSTFS_ACCESS_KEY: ${KELSON_S3_ACCESS_KEY:-kelsonadmin}
+      RUSTFS_SECRET_KEY: ${KELSON_S3_SECRET_KEY:-kelsonsecret123}
+      RUSTFS_ADDRESS: ":9000"
+      RUSTFS_CONSOLE_ENABLE: "false"
+    volumes:
+      - rustfs-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9000/health >/dev/null 2>&1 || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  rustfs-init:
+    image: curlimages/curl:8.11.1
+    depends_on:
+      rustfs:
+        condition: service_healthy
+    environment:
+      AWS_ACCESS_KEY_ID: ${KELSON_S3_ACCESS_KEY:-kelsonadmin}
+      AWS_SECRET_ACCESS_KEY: ${KELSON_S3_SECRET_KEY:-kelsonsecret123}
+      S3_BUCKET: ${KELSON_S3_BUCKET:-kelson-dev}
+      S3_REGION: ${KELSON_S3_REGION:-us-east-1}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        code=$$(curl -s -o /tmp/resp -w "%{http_code}" -X PUT
+        --aws-sigv4 "aws:amz:$${S3_REGION}:s3"
+        --user "$${AWS_ACCESS_KEY_ID}:$${AWS_SECRET_ACCESS_KEY}"
+        "http://rustfs:9000/$${S3_BUCKET}");
+        echo "bucket $${S3_BUCKET} init HTTP $${code}";
+        case "$${code}" in 200|204|409) exit 0 ;; *) cat /tmp/resp; exit 1 ;; esac
+    restart: "no"
+
+  postgres:
+    image: postgres:17-alpine
+    ports:
+      - "127.0.0.1:15432:5432"
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-kelsonpass}
+      POSTGRES_DB: ${POSTGRES_DB:-kelson_dev}
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d ${POSTGRES_DB:-kelson_dev}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  kelson:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      rustfs:
+        condition: service_healthy
+      rustfs-init:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+    environment:
+      KELSON_API_KEY: ${KELSON_API_KEY:-kelson-local-dev-key}
+      KELSON_COMPUTE_BACKEND: ${KELSON_COMPUTE_BACKEND:-local}
+      KELSON_PG_URL: postgres://postgres:${POSTGRES_PASSWORD:-kelsonpass}@postgres:5432/${POSTGRES_DB:-kelson_dev}
+      KELSON_S3_ENDPOINT: http://rustfs:9000
+      KELSON_S3_BUCKET: ${KELSON_S3_BUCKET:-kelson-dev}
+      KELSON_S3_REGION: ${KELSON_S3_REGION:-us-east-1}
+      KELSON_S3_ACCESS_KEY: ${KELSON_S3_ACCESS_KEY:-kelsonadmin}
+      KELSON_S3_SECRET_KEY: ${KELSON_S3_SECRET_KEY:-kelsonsecret123}
+      KELSON_S3_CACHE_DIR: /var/lib/kelson/s3-cache
+      KELSON_S3_CACHE_MB: ${KELSON_S3_CACHE_MB:-64}
+      KELSON_WARM_LEASE_MS: ${KELSON_WARM_LEASE_MS:-10000}
+    volumes:
+      - kelson-data:/var/lib/kelson
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 10s
+    restart: unless-stopped
+
+volumes:
+  rustfs-data:
+  pg-data:
+  kelson-data:

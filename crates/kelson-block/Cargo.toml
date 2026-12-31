@@ -1,0 +1,21 @@
+[package]
+name = "kelson-block"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+homepage.workspace = true
+repository.workspace = true
+description = "Flat-manifest copy-on-write block volume engine with O(1) forks and grace-period GC"
+
+[dependencies]
+kelson-core.workspace = true
+blake3.workspace = true
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+zstd.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

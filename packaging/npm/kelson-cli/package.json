@@ -1,0 +1,28 @@
+{
+  "name": "@kelsonfs/cli",
+  "version": "0.1.0",
+  "description": "Zero-dependency launcher for the Kelson CLI binary",
+  "license": "MIT OR Apache-2.0",
+  "homepage": "https://kelsonfs.dev",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/kelsonfs/kelson.git",
+    "directory": "packaging/npm/kelson-cli"
+  },
+  "bin": {
+    "kelson": "bin/kelson.js"
+  },
+  "files": [
+    "bin/kelson.js",
+    "README.md",
+    "LICENSE-MIT",
+    "LICENSE-APACHE"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {}
+}

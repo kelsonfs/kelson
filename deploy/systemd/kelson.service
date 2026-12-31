@@ -1,0 +1,42 @@
+[Unit]
+Description=Kelson versioned workspace and on-demand compute server
+Documentation=https://github.com/kelsonfs/kelson
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=kelson
+Group=kelson
+WorkingDirectory=/var/lib/kelson
+StateDirectory=kelson
+StateDirectoryMode=0750
+
+# Populate /etc/kelson/kelson.env (mode 0600, owned by root:kelson) with:
+#   KELSON_API_KEY=<strong-random-token>
+#   KELSON_COMPUTE_BACKEND=local   # or docker | firecracker-ublk
+#   KELSON_PG_URL=postgres://...   # optional PostgreSQL Head CAS
+#   KELSON_S3_ENDPOINT=https://... # optional S3-compatible object store
+#   KELSON_S3_BUCKET=kelson-prod
+#   KELSON_S3_REGION=us-east-1
+#   KELSON_S3_ACCESS_KEY=...
+#   KELSON_S3_SECRET_KEY=...
+EnvironmentFile=/etc/kelson/kelson.env
+
+ExecStart=/usr/local/bin/kelson --data-dir /var/lib/kelson serve --addr 127.0.0.1:8080
+Restart=on-failure
+RestartSec=3s
+TimeoutStopSec=30s
+KillSignal=SIGTERM
+
+# Hardening suitable for default `local` backend; relax selectively for `docker`
+# or `firecracker-ublk` hosts that require /dev/kvm and /dev/ublk-control access.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/kelson
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

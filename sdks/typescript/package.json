@@ -1,0 +1,50 @@
+{
+  "name": "@kelsonfs/sdk",
+  "version": "0.1.0",
+  "description": "Zero-dependency TypeScript SDK for Kelson with Vercel AI SDK and Mastra adapters",
+  "license": "MIT OR Apache-2.0",
+  "type": "module",
+  "homepage": "https://kelsonfs.dev",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/kelsonfs/kelson.git",
+    "directory": "sdks/typescript"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./ai": {
+      "types": "./dist/ai.d.ts",
+      "import": "./dist/ai.js"
+    },
+    "./mastra": {
+      "types": "./dist/mastra.d.ts",
+      "import": "./dist/mastra.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE-MIT",
+    "LICENSE-APACHE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "pretest": "npm run build",
+    "test": "node --test test/sdk.test.mjs test/unit_r2.test.mjs test/unit_w2.test.mjs test/redirect.test.mjs test/round_j.test.mjs"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "typescript": "^5.7.0",
+    "@types/node": "^22.0.0"
+  }
+}

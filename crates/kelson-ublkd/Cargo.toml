@@ -1,0 +1,31 @@
+[package]
+name = "kelson-ublkd"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+homepage.workspace = true
+repository.workspace = true
+description = "Linux io_uring ublk block device daemon backed by Kelson flat-manifest volumes"
+
+[[bin]]
+name = "kelson-ublkd"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+blake3.workspace = true
+kelson-block.workspace = true
+kelson-core.workspace = true
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+io-uring = "0.7"
+libc = "0.2"
+libublk = "0.5"
+
+[dev-dependencies]
+tempfile.workspace = true
